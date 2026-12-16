@@ -37,7 +37,7 @@ MODE_OFF = "off"
 MODE_OBSERVE = "observe"
 MODE_ENFORCE = "enforce"
 MODES = (MODE_OFF, MODE_OBSERVE, MODE_ENFORCE)
-MODE_LABELS = {MODE_OFF: "关闭", MODE_OBSERVE: "观察模式", MODE_ENFORCE: "拦截模式"}
+MODE_LABELS = {MODE_OFF: "关闭", MODE_OBSERVE: "观察模式", MODE_ENFORCE: "强制模式"}
 
 # 链式事件优先级：数值小者先执行，本插件最后执行以便最终裁决
 EVENT_PRIORITY = 90
@@ -227,7 +227,7 @@ class RawBeGone(_PluginBase):
                                 "items": [
                                     {"title": "关闭", "value": MODE_OFF},
                                     {"title": "观察模式（只记录不拦截）", "value": MODE_OBSERVE},
-                                    {"title": "拦截模式", "value": MODE_ENFORCE},
+                                    {"title": "强制模式", "value": MODE_ENFORCE},
                                 ],
                             }}),
                             col(4, {"component": "VSelect", "props": {
@@ -275,14 +275,14 @@ class RawBeGone(_PluginBase):
                                 "text": (
                                     "在整理入库前读取外挂字幕与内封文本字幕，确认含简体中文（含简繁双语）即放行；"
                                     "仅有繁体中文或外语字幕判为生肉；图形字幕、无字幕、超时等无法确认的情况判为待复核。"
-                                    "建议先用观察模式运行一段时间，确认记录无误后再切换到拦截模式。"
+                                    "建议先用观察模式运行一段时间，确认记录无误后再切换到强制模式。"
                                 ),
                             }}),
                             col(12, {"component": "VAlert", "props": {
                                 "type": "warning",
                                 "variant": "tonal",
                                 "text": (
-                                    "拦截模式下被取消的文件会由 MoviePilot 记为整理失败。人工放行后，"
+                                    "强制模式下被取消的文件会由 MoviePilot 记为整理失败。人工放行后，"
                                     "需要在整理历史中删除对应失败记录或重新整理，插件才会再次判断。"
                                     "本插件只读取文件，不会移动、删除或修改下载文件。"
                                 ),
