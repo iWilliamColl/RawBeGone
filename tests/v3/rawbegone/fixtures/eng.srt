@@ -1,0 +1,19 @@
+1
+00:00:01,000 --> 00:00:03,000
+We have to leave right now, there is no time left.
+
+2
+00:00:03,500 --> 00:00:06,000
+I heard everything you said, so why won't you open the door?
+
+3
+00:00:06,500 --> 00:00:08,000
+They will come looking for us, won't they?
+
+4
+00:00:08,500 --> 00:00:10,000
+Where did this thing come from? I think it is very strange.
+
+5
+00:00:10,500 --> 00:00:12,000
+Don't worry, we will definitely win this battle together.
