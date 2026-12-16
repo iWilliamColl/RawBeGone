@@ -1,0 +1,21 @@
+[Script Info]
+Title: 中日双语样例
+ScriptType: v4.00+
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Default,Microsoft YaHei,60,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,2,1,2,10,10,10,1
+Style: OP_JP,Microsoft YaHei,50,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,2,1,8,10,10,10,1
+Style: Sign,Microsoft YaHei,50,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,2,1,8,10,10,10,1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+Dialogue: 0,0:00:01.00,0:00:03.00,OP_JP,,0,0,0,,{\k20}夢を見ていた{\k30}遠い空
+Dialogue: 0,0:00:01.00,0:00:03.00,Sign,,0,0,0,,{\pos(100,200)}東京駅
+Dialogue: 0,0:00:01.00,0:00:03.00,Default,,0,0,0,,{\p1}m 0 0 l 100 0 100 100 0 100{\p0}
+Dialogue: 0,0:00:04.00,0:00:06.00,Default,,0,0,0,,我们现在就出发吧，这里没有时间了。\N今すぐ出発しよう、ここには時間がない。
+Dialogue: 0,0:00:06.00,0:00:08.00,Default,,0,0,0,,你说的话我都听见了，为什么还不开门？\N君の言ったことは全部聞こえた、どうしてドアを開けないの？
+Dialogue: 0,0:00:08.00,0:00:10.00,Default,,0,0,0,,{\i1}他们会来找我们的，对不对？{\i0}\N彼らは僕たちを探しに来るよね？
+Dialogue: 0,0:00:10.00,0:00:12.00,Default,,0,0,0,,这个东西是从哪里来的？我觉得很奇怪。\Nこれはどこから来たの？とても不思議だと思う。
+Dialogue: 0,0:00:12.00,0:00:14.00,Default,注释,0,0,0,,注：这是字幕组的说明文字
+Dialogue: 0,0:00:14.00,0:00:16.00,Default,,0,0,0,,别担心，我们一定能赢得这场战斗。\h\N心配しないで、僕たちは必ずこの戦いに勝てる。

@@ -1,0 +1,15 @@
+[Script Info]
+ScriptType: v4.00+
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+Dialogue: 0,0:00:01.00,0:00:03.00,Default,,0,0,0,,今日はいい天気ですね。
+Dialogue: 0,0:00:03.00,0:00:05.00,Default,,0,0,0,,お前は何を言っているんだ？
+Dialogue: 0,0:00:05.00,0:00:07.00,Default,,0,0,0,,俺たちはもう戻れない。
+Dialogue: 0,0:00:07.00,0:00:09.00,Default,,0,0,0,,彼女のことが好きだ。
+Dialogue: 0,0:00:09.00,0:00:11.00,Default,,0,0,0,,本当にありがとうございました。
+Dialogue: 0,0:00:11.00,0:00:13.00,Default,,0,0,0,,時間がない、早く行こう！
+Dialogue: 0,0:00:13.00,0:00:15.00,Default,,0,0,0,,東京駅
+Dialogue: 0,0:00:15.00,0:00:17.00,Default,,0,0,0,,会社説明会
+Dialogue: 0,0:00:17.00,0:00:19.00,Default,,0,0,0,,この世界を守るために戦うんだ。
+Dialogue: 0,0:00:19.00,0:00:21.00,Default,,0,0,0,,大丈夫、心配しないで。

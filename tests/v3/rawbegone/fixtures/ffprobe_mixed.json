@@ -1,0 +1,40 @@
+{
+    "streams": [
+        {
+            "index": 2,
+            "codec_name": "ass",
+            "codec_long_name": "ASS (Advanced SSA) subtitle",
+            "codec_type": "subtitle",
+            "disposition": {"default": 1, "forced": 0},
+            "tags": {"language": "chi", "title": "简体中文"}
+        },
+        {
+            "index": 3,
+            "codec_name": "subrip",
+            "codec_type": "subtitle",
+            "disposition": {"default": 0, "forced": 0},
+            "tags": {"language": "chi", "title": "繁體中文"}
+        },
+        {
+            "index": 4,
+            "codec_name": "hdmv_pgs_subtitle",
+            "codec_type": "subtitle",
+            "disposition": {"default": 0, "forced": 1},
+            "tags": {"language": "eng"}
+        },
+        {
+            "index": 5,
+            "codec_name": "mov_text",
+            "codec_type": "subtitle",
+            "disposition": {"default": 0, "forced": 0},
+            "tags": {"LANGUAGE": "jpn", "handler_name": "SubtitleHandler"}
+        },
+        {
+            "index": 6,
+            "codec_name": "dvb_teletext",
+            "codec_type": "subtitle",
+            "disposition": {},
+            "tags": {}
+        }
+    ]
+}
