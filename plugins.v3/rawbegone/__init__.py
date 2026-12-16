@@ -510,7 +510,7 @@ class RawBeGone(_PluginBase):
         if outcome is None:
             return
         verdict, allowed = outcome
-        if allowed or not self._should_block(verdict.verdict) or self._mode != MODE_ENFORCE:
+        if allowed or not self._should_block(verdict) or self._mode != MODE_ENFORCE:
             return
 
         reason = verdict.reason_text or verdict.label
@@ -521,9 +521,15 @@ class RawBeGone(_PluginBase):
         data.reason = _sanitize_reason(f"{self.plugin_name}：{reason}")
         logger.info(f"【{self.plugin_name}】已拦截整理：{path.name}，{data.reason}")
 
-    def _should_block(self, verdict: str) -> bool:
-        """裁决是否需要拦截（待复核按设置处理）。"""
-        return verdict == BLOCK or (verdict == REVIEW and self._review_action == "block")
+    def _should_block(self, verdict: Verdict) -> bool:
+        """裁决是否需要拦截（待复核按设置处理）。
+
+        超时、工具缺失、读取失败等临时原因导致的待复核一律放行，只做记录：
+        宿主会冻结拦截裁决，误拦后需用户手动重新生成计划，代价高于漏检。
+        """
+        if verdict.verdict == BLOCK:
+            return True
+        return verdict.verdict == REVIEW and not verdict.transient and self._review_action == "block"
 
     def _video_lock(self, key: str) -> threading.Lock:
         """同一视频的检测串行执行，使视频与附件事件共用一次检测结果。"""
@@ -577,7 +583,7 @@ class RawBeGone(_PluginBase):
 
     def _record(self, video: Path, fp: str, verdict: Verdict, meta: Any, mediainfo: Any) -> None:
         """写入检测记录并加入通知汇总。"""
-        would_block = self._should_block(verdict.verdict)
+        would_block = self._should_block(verdict)
         blocked = would_block and self._mode == MODE_ENFORCE
         season, season_episode = _season_episode(meta, mediainfo)
         title = getattr(mediainfo, "title", None) or getattr(meta, "name", None) or video.stem

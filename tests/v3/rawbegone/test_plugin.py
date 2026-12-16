@@ -311,3 +311,19 @@ def test_transient_review_is_not_persisted(calls, video):
     plugin._transient.clear()  # 模拟过期
     plugin.on_transfer_intercept(make_event(video))
     assert calls.seen == ["EP03.mkv", "EP03.mkv"]
+
+
+def test_transient_review_never_blocks(calls, video):
+    """超时、工具缺失等临时原因导致的待复核，即使 review_action=block 也只记录不拦截。"""
+    calls.verdicts["EP03.mkv"] = Verdict(REVIEW, ["检测超时，未能读取内封字幕"], transient=True)
+    subtitle = video.with_name("EP03.ass")
+    subtitle.write_text("x", encoding="utf-8")
+    plugin = make_plugin(mode="enforce", review_action="block")
+    event = make_event(video)
+    plugin.on_transfer_intercept(event)
+    assert event.event_data.cancel is False
+    attachment_event = make_event(subtitle)
+    plugin.on_transfer_intercept(attachment_event)
+    assert attachment_event.event_data.cancel is False
+    record = plugin._store.records()[0]
+    assert record["verdict"] == REVIEW and not record["would_block"] and not record["blocked"]
