@@ -166,7 +166,7 @@ from app.schemas.event import TransferInterceptEventData  # app.sdk.events 未�
 ```python
 class RawBeGone(_PluginBase):
 
-    @eventmanager.register(ChainEventType.TransferIntercept)
+    @eventmanager.register(ChainEventType.TransferIntercept, priority=90)
     def on_transfer_intercept(self, event: Event) -> None:
         """整理前检测字幕，强制模式下按裁决取消整理。"""
         data: TransferInterceptEventData = event.event_data
@@ -183,7 +183,7 @@ class RawBeGone(_PluginBase):
 ```
 
 - `eventmanager.register(etype, priority=10)`：`priority` 只对链式事件生效，数值越小越先执行，默认 10。**【源码确认】**
-- 本插件使用默认优先级，不主动争抢最后裁决权。
+- 本插件使用 `priority=90`（`EVENT_PRIORITY`），在默认优先级的插件之后执行，以便看到其他插件已做的拦截：已被取消则直接返回，不重复检测，也不把 `cancel` 改回 `False`。
 - 示例为示意，实际实现以 `__init__.py` 为准。
 
 ### 6.4 依赖管理
