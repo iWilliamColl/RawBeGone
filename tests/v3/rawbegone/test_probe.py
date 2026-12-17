@@ -28,7 +28,28 @@ def test_parse_empty(fixtures_dir):
 def test_command_uses_file_prefix():
     command = probe.build_command("ffprobe", Path("/media/-weird name.mkv"))
     assert command[-1] == "file:/media/-weird name.mkv"
-    assert "-select_streams" in command and "s" in command
+    assert "-show_streams" in command and "-show_format" in command
+    assert "-select_streams" not in command  # 需要视频流与容器时长供硬字幕检测
+
+
+def test_parse_video_skips_cover_art():
+    payload = {
+        "format": {"duration": "1502.03"},
+        "streams": [
+            {"index": 0, "codec_type": "video", "codec_name": "mjpeg", "width": 3000, "height": 3000,
+             "disposition": {"attached_pic": 1}},
+            {"index": 1, "codec_type": "video", "codec_name": "hevc", "width": 1920, "height": 1080},
+            {"index": 2, "codec_type": "audio", "codec_name": "aac"},
+            {"index": 3, "codec_type": "data", "codec_name": "bin_data", "tags": {"handler_name": "SubtitleHandler"}},
+        ],
+    }
+    video = probe.parse_video(payload)
+    assert (video.index, video.width, video.height, video.duration) == (1, 1920, 1080, 1502.03)
+    assert probe.parse_streams(payload) == []  # 数据轨不是字幕
+
+
+def test_parse_video_missing():
+    assert probe.parse_video({"streams": [{"index": 0, "codec_type": "audio"}]}) is None
 
 
 def test_missing_ffprobe(monkeypatch):

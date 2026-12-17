@@ -72,6 +72,16 @@ class SubtitleStream:
 
 
 @dataclass
+class VideoInfo:
+    """主视频流（排除封面图）的序号、尺寸与片长。"""
+
+    index: int
+    width: int
+    height: int
+    duration: float = 0.0
+
+
+@dataclass
 class ProbeResult:
     """ffprobe 读取结果；ok 为 False 时 error_kind 区分缺失、超时与失败。"""
 
@@ -79,6 +89,7 @@ class ProbeResult:
     streams: list[SubtitleStream] = field(default_factory=list)
     error: str = ""
     error_kind: str = ""
+    video: VideoInfo | None = None
 
 
 def codec_kind(codec_name: str) -> str:
@@ -107,7 +118,7 @@ def parse_streams(payload: dict[str, Any]) -> list[SubtitleStream]:
     for stream in payload.get("streams") or []:
         if not isinstance(stream, dict):
             continue
-        if stream.get("codec_type") not in (None, "subtitle"):
+        if stream.get("codec_type") not in (None, "subtitle"):  # 只取字幕流
             continue
         try:
             index = int(stream.get("index"))
@@ -128,10 +139,36 @@ def parse_streams(payload: dict[str, Any]) -> list[SubtitleStream]:
     return result
 
 
+def _to_float(value: Any) -> float:
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return 0.0
+    return number if number > 0 else 0.0
+
+
+def parse_video(payload: dict[str, Any]) -> VideoInfo | None:
+    """取第一条非封面图的视频流；片长优先用容器时长。"""
+    duration = _to_float((payload.get("format") or {}).get("duration"))
+    for stream in payload.get("streams") or []:
+        if not isinstance(stream, dict) or stream.get("codec_type") != "video":
+            continue
+        if (stream.get("disposition") or {}).get("attached_pic"):
+            continue
+        try:
+            index, width, height = int(stream.get("index")), int(stream.get("width")), int(stream.get("height"))
+        except (TypeError, ValueError):
+            continue
+        if width <= 0 or height <= 0:
+            continue
+        return VideoInfo(index, width, height, duration or _to_float(stream.get("duration")))
+    return None
+
+
 def build_command(binary: str, path: Path) -> list[str]:
-    """生成只读取字幕流信息的 ffprobe 命令。"""
-    return [binary, "-v", "error", "-print_format", "json", "-show_streams",
-            "-select_streams", "s", f"file:{path}"]
+    """生成读取全部流信息与容器时长的 ffprobe 命令（不解码画面）。"""
+    return [binary, "-v", "error", "-print_format", "json", "-show_streams", "-show_format",
+            f"file:{path}"]
 
 
 def probe_subtitles(
@@ -176,4 +213,4 @@ def probe_subtitles(
         return ProbeResult(False, error=f"ffprobe 输出无法解析：{err}", error_kind=ERROR_FAILED)
     if not isinstance(payload, dict):
         return ProbeResult(False, error="ffprobe 输出格式异常", error_kind=ERROR_FAILED)
-    return ProbeResult(True, streams=parse_streams(payload))
+    return ProbeResult(True, streams=parse_streams(payload), video=parse_video(payload))
