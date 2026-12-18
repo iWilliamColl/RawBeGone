@@ -290,8 +290,10 @@ class RawBeGone(_PluginBase):
                                 "type": "info",
                                 "variant": "tonal",
                                 "text": (
-                                    "在整理入库前读取外挂字幕与内封文本字幕，确认含简体中文（含简繁双语）即放行；"
-                                    "仅有繁体中文或外语字幕判为生肉；图形字幕、无字幕、超时等无法确认的情况判为待复核。"
+                                    "在整理入库前读取外挂字幕与内封文本字幕，确认含简体中文（含简繁双语）即放行，"
+                                    "仅有繁体中文字幕判为生肉。没有中文字幕时检查画面内嵌字幕（硬字幕，不识别语言）："
+                                    "检测到即放行，未检测到判为生肉。图形字幕、文本过少等无法确认的情况判为待复核；"
+                                    "超时或检测出错只记录，不拦截。"
                                     "建议先用观察模式运行一段时间，确认记录无误后再切换到强制模式。"
                                 ),
                             }}),
@@ -352,6 +354,9 @@ class RawBeGone(_PluginBase):
             for record in records[:200]:
                 path = record.get("path") or ""
                 allowed = path in allowed_paths
+                verdict = record.get("verdict")
+                # 已判放行且不在放行名单中的记录无需操作
+                show_action = bool(path) and (allowed or verdict != PASS)
                 action = {
                     "component": "VBtn",
                     "props": {"size": "small", "variant": "text",
@@ -363,7 +368,6 @@ class RawBeGone(_PluginBase):
                         "params": {"path": path},
                     }},
                 }
-                verdict = record.get("verdict")
                 handled = "已拦截" if record.get("blocked") else ("仅记录" if record.get("would_block") else "-")
                 if allowed:
                     handled = "已放行"
@@ -377,7 +381,7 @@ class RawBeGone(_PluginBase):
                         {"component": "td", "text": VERDICT_LABELS.get(verdict, verdict or "")},
                         {"component": "td", "text": "；".join(record.get("reasons") or [])},
                         {"component": "td", "text": handled},
-                        {"component": "td", "content": [action] if path else []},
+                        {"component": "td", "content": [action] if show_action else []},
                     ],
                 })
             page.append(self._table(["时间", "媒体", "季集", "文件", "裁决", "原因", "处理", "操作"], rows))

@@ -269,6 +269,28 @@ def test_page_renders_records(calls, video):
     assert "plugin/RawBeGone/disallow" in text
 
 
+def _action_cells(page):
+    """返回检测记录表中每行「操作」列的内容。"""
+    table = next(item for item in page if item.get("component") == "VTable")
+    body = next(part for part in table["content"] if part.get("component") == "tbody")
+    return [row["content"][-1].get("content") for row in body["content"]]
+
+
+def test_page_hides_allow_button_for_passed_records(calls, video):
+    calls.verdicts["EP03.mkv"] = Verdict(PASS, ["内封字幕轨 #2 为简体中文"])
+    plugin = make_plugin()
+    plugin.on_transfer_intercept(make_event(video))
+    assert _action_cells(plugin.get_page()) == [[]]
+
+
+def test_page_shows_allow_button_for_blocked_records(calls, video):
+    calls.verdicts["EP03.mkv"] = Verdict(BLOCK, ["没有任何字幕，画面也未检测到硬字幕"])
+    plugin = make_plugin()
+    plugin.on_transfer_intercept(make_event(video))
+    cells = _action_cells(plugin.get_page())
+    assert len(cells) == 1 and cells[0][0]["text"] == "放行"
+
+
 def test_notification_aggregated_without_sending(calls, tmp_path, monkeypatch):
     scheduled = []
     monkeypatch.setattr(RawBeGone, "_schedule_flush", lambda self: scheduled.append(1))
