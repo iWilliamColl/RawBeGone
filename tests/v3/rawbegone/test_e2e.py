@@ -63,7 +63,7 @@ def test_traditional_track_blocks(tmp_path):
     assert "繁体中文" in result.reasons[0]
 
 
-def test_english_track_blocks(tmp_path):
+def _make_english_video(tmp_path: Path) -> Path:
     source = tmp_path / "eng_long.srt"
     blocks = (FIXTURES / "eng.srt").read_text(encoding="utf-8").strip().split("\n\n")
     entries = []
@@ -73,16 +73,68 @@ def test_english_track_blocks(tmp_path):
             start = i * 20 + j * 3
             entries.append(f"{len(entries) + 1}\n00:00:{start:02d},000 --> 00:00:{start + 2:02d},000\n{lines[2]}")
     source.write_text("\n\n".join(entries) + "\n", encoding="utf-8")
-    video = _make_video(tmp_path, "eng.mkv", source, language="eng")
-    result = _detect(video)
+    return _make_video(tmp_path, "eng.mkv", source, language="eng")
+
+
+def test_english_track_blocks(tmp_path):
+    # 关闭硬字幕检测，只验证文本轨的语言判定
+    result = detector.detect(_make_english_video(tmp_path), timeout=60, hardsub=False)
     assert result.verdict == detector.BLOCK, result
     assert "英文" in result.reasons[0]
 
 
-def test_no_subtitle_review(tmp_path):
-    video = _make_video(tmp_path, "raw.mkv")
+def test_english_track_hardsub_incomplete_is_transient_review(tmp_path):
+    # 2 秒样本抽不出足够画面，硬字幕检测未完成：不能判拦截
+    result = _detect(_make_english_video(tmp_path))
+    assert result.verdict == detector.REVIEW and result.transient, result
+    assert "英文" in result.reasons[0] and "硬字幕检测未完成" in result.reasons[1]
+
+
+def _encode(tmp_path: Path, name: str, source: list[str], stdin: bytes | None = None) -> Path:
+    """编码 20 秒、每秒一个关键帧的 640x360 测试视频。"""
+    out = tmp_path / name
+    command = ["ffmpeg", "-v", "error", "-y", *source,
+               "-c:v", "mpeg4", "-q:v", "2", "-g", "5", "-pix_fmt", "yuv420p", str(out)]
+    subprocess.run(command, input=stdin, check=True, capture_output=True, timeout=120)
+    return out
+
+
+def _burned_frames(seconds: int = 20, fps: int = 5) -> bytes:
+    """生成灰度画面：底部有一行模拟字幕（白色笔画加黑色描边），每秒换一次内容。"""
+    width, height = 640, 360
+    frames = []
+    for n in range(seconds * fps):
+        pixels = bytearray([90]) * (width * height)
+        shift = (n // fps) * 7 % 40
+        for y in range(318, 336):
+            for x in range(180 + shift, 460 + shift):
+                phase = (x - shift) % 24
+                if phase < 20:
+                    pixels[y * width + x] = 235 if phase % 5 < 2 else 20
+        frames.append(bytes(pixels))
+    return b"".join(frames)
+
+
+def test_no_subtitle_no_hardsub_blocks(tmp_path):
+    video = _encode(tmp_path, "raw.mkv", ["-f", "lavfi", "-i", "smptebars=s=640x360:d=20:r=5"])
     result = _detect(video)
+    assert result.verdict == detector.BLOCK, result
+    assert any(e.get("source") == "hardsub" and e.get("result") == "none" for e in result.evidence)
+
+
+def test_no_subtitle_review_when_hardsub_disabled(tmp_path):
+    video = _make_video(tmp_path, "raw.mkv")
+    result = detector.detect(video, timeout=60, hardsub=False)
     assert result.verdict == detector.REVIEW, result
+
+
+def test_burned_in_subtitle_passes(tmp_path):
+    video = _encode(tmp_path, "burned.mp4",
+                    ["-f", "rawvideo", "-pix_fmt", "gray", "-s", "640x360", "-r", "5", "-i", "-"],
+                    stdin=_burned_frames())
+    result = _detect(video)
+    assert result.verdict == detector.PASS, result
+    assert "硬字幕" in result.reasons[0]
 
 
 def test_external_subtitle_next_to_video(tmp_path):

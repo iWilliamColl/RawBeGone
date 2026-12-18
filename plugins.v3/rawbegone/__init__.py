@@ -61,8 +61,11 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "exempt_chinese_original": True,
     "review_action": "block",
     "timeout": 60,
+    "hardsub": True,
     "notify": False,
 }
+# 检测规则版本：规则变化后旧缓存失效，重新检测
+DETECTOR_VERSION = 3
 
 
 def _sanitize_reason(text: str) -> str:
@@ -116,6 +119,13 @@ def _evidence_summary(verdict: Verdict, limit: int = 6) -> list[str]:
             summary.append(f"内封#{item.get('index')} {item.get('codec')}{f'（{tag}）' if tag else ''}：{result}")
         elif source == "ffprobe":
             summary.append(f"ffprobe：{item.get('error')}")
+        elif source == "hardsub":
+            status = {"found": "检测到", "none": "未检测到", "unsure": "不确定", "error": "未完成"}.get(
+                str(item.get("result")), str(item.get("result") or ""))
+            detail = f"同位置 {item.get('hits')}/{item.get('valid')} 帧"
+            if item.get("error"):
+                detail += f"，{item.get('error')}"
+            summary.append(f"硬字幕：{status}（{detail}）")
     return summary
 
 
@@ -125,7 +135,7 @@ class RawBeGone(_PluginBase):
     plugin_name = "生肉退散"
     plugin_desc = "生肉退散，熟肉放行！自动检测中文字幕。"
     plugin_icon = "Moviepilot_A.png"
-    plugin_version = "0.1.0"
+    plugin_version = "0.2.0"
     plugin_author = "iWilliamColl"
     author_url = "https://github.com/iWilliamColl"
     plugin_config_prefix = "rawbegone_"
@@ -142,10 +152,12 @@ class RawBeGone(_PluginBase):
         self._exempt_chinese = True
         self._review_action = "block"
         self._timeout = 60
+        self._hardsub = True
         self._notify = False
         self._lock = threading.RLock()
         self._video_locks: dict[str, threading.Lock] = {}
-        self._transient: dict[str, tuple[float, Verdict]] = {}
+        # 指纹 -> (过期时间, 检测时的 hardsub 开关, 裁决)
+        self._transient: dict[str, tuple[float, bool, Verdict]] = {}
         self._pending: dict[tuple[str, int | None], dict[str, dict[str, Any]]] = {}
         self._timer: threading.Timer | None = None
         self._store = Store(self.get_data, self.save_data)
@@ -172,6 +184,7 @@ class RawBeGone(_PluginBase):
         except (TypeError, ValueError):
             timeout = 60
         self._timeout = min(max(timeout, 10), 600)
+        self._hardsub = bool(config.get("hardsub"))
         self._notify = bool(config.get("notify"))
         if not self._notify:
             self._cancel_flush()
@@ -216,6 +229,10 @@ class RawBeGone(_PluginBase):
                             col(4, {"component": "VSwitch", "props": {"model": "notify", "label": "发送检测汇总通知"}}),
                             col(4, {"component": "VSwitch", "props": {
                                 "model": "exempt_chinese_original", "label": "原始语言为中文时跳过"}}),
+                            col(4, {"component": "VSwitch", "props": {
+                                "model": "hardsub", "label": "检测画面内嵌字幕（硬字幕）",
+                                "hint": "没有确认的中文字幕时抽帧检查画面底部，只判断有无，不识别语言",
+                                "persistent-hint": True}}),
                         ],
                     },
                     {
@@ -273,8 +290,10 @@ class RawBeGone(_PluginBase):
                                 "type": "info",
                                 "variant": "tonal",
                                 "text": (
-                                    "在整理入库前读取外挂字幕与内封文本字幕，确认含简体中文（含简繁双语）即放行；"
-                                    "仅有繁体中文或外语字幕判为生肉；图形字幕、无字幕、超时等无法确认的情况判为待复核。"
+                                    "在整理入库前读取外挂字幕与内封文本字幕，确认含简体中文（含简繁双语）即放行，"
+                                    "仅有繁体中文字幕判为生肉。没有中文字幕时检查画面内嵌字幕（硬字幕，不识别语言）："
+                                    "检测到即放行，未检测到判为生肉。图形字幕、文本过少等无法确认的情况判为待复核；"
+                                    "超时或检测出错只记录，不拦截。"
                                     "建议先用观察模式运行一段时间，确认记录无误后再切换到强制模式。"
                                 ),
                             }}),
@@ -335,6 +354,9 @@ class RawBeGone(_PluginBase):
             for record in records[:200]:
                 path = record.get("path") or ""
                 allowed = path in allowed_paths
+                verdict = record.get("verdict")
+                # 已判放行且不在放行名单中的记录无需操作
+                show_action = bool(path) and (allowed or verdict != PASS)
                 action = {
                     "component": "VBtn",
                     "props": {"size": "small", "variant": "text",
@@ -346,7 +368,6 @@ class RawBeGone(_PluginBase):
                         "params": {"path": path},
                     }},
                 }
-                verdict = record.get("verdict")
                 handled = "已拦截" if record.get("blocked") else ("仅记录" if record.get("would_block") else "-")
                 if allowed:
                     handled = "已放行"
@@ -360,7 +381,7 @@ class RawBeGone(_PluginBase):
                         {"component": "td", "text": VERDICT_LABELS.get(verdict, verdict or "")},
                         {"component": "td", "text": "；".join(record.get("reasons") or [])},
                         {"component": "td", "text": handled},
-                        {"component": "td", "content": [action] if path else []},
+                        {"component": "td", "content": [action] if show_action else []},
                     ],
                 })
             page.append(self._table(["时间", "媒体", "季集", "文件", "裁决", "原因", "处理", "操作"], rows))
@@ -548,11 +569,12 @@ class RawBeGone(_PluginBase):
             return Verdict(PASS, ["放行名单"]), True
 
         with self._video_lock(fp):
-            verdict = self._cached_verdict(fp)
+            hardsub = self._hardsub  # 固定本次检测使用的开关，避免检测期间配置变化导致缓存标记不符
+            verdict = self._cached_verdict(fp, hardsub)
             fresh = verdict is None
             if verdict is None:
-                verdict = detect(video, timeout=self._timeout)
-                self._cache_verdict(fp, verdict)
+                verdict = detect(video, timeout=self._timeout, hardsub=hardsub)
+                self._cache_verdict(fp, verdict, hardsub)
                 logger.info(f"【{self.plugin_name}】{video.name}：{verdict.label}（{verdict.reason_text}），"
                             f"耗时 {verdict.duration:.1f} 秒")
                 for line in _evidence_summary(verdict, limit=20):
@@ -561,24 +583,32 @@ class RawBeGone(_PluginBase):
                 self._record(video, fp, verdict, meta, mediainfo)
         return verdict, False
 
-    def _cached_verdict(self, fp: str) -> Verdict | None:
-        """先查内存中的临时裁决，再查持久化缓存。"""
+    def _cached_verdict(self, fp: str, hardsub: bool) -> Verdict | None:
+        """先查内存中的临时裁决，再查持久化缓存。
+
+        检测时的 hardsub 开关与当前配置不一致时视为未命中，切换开关后重新检测。
+        """
         now = time.monotonic()
         with self._lock:
             self._transient = {k: v for k, v in self._transient.items() if v[0] > now}
             entry = self._transient.get(fp)
-        if entry is not None:
-            return entry[1]
+        if entry is not None and entry[1] == hardsub:
+            return entry[2]
         cached = self._store.get_cached(fp)
-        return Verdict.from_dict(cached) if cached is not None else None
+        if (cached is None or cached.get("detector") != DETECTOR_VERSION
+                or cached.get("hardsub") != hardsub):
+            return None
+        return Verdict.from_dict(cached)
 
-    def _cache_verdict(self, fp: str, verdict: Verdict) -> None:
+    def _cache_verdict(self, fp: str, verdict: Verdict, hardsub: bool) -> None:
         """稳定裁决写入持久化缓存；临时裁决只在内存保留一段时间。"""
         if verdict.transient:
             with self._lock:
-                self._transient[fp] = (time.monotonic() + TRANSIENT_TTL_SECONDS, verdict)
+                self._transient[fp] = (time.monotonic() + TRANSIENT_TTL_SECONDS, hardsub, verdict)
             return
-        self._store.put_cached(fp, {"verdict": verdict.verdict, "reasons": verdict.reasons,
+        self._store.put_cached(fp, {"detector": DETECTOR_VERSION, "hardsub": hardsub,
+                                    "verdict": verdict.verdict,
+                                    "reasons": verdict.reasons,
                                     "evidence": _evidence_summary(verdict), "duration": verdict.duration})
 
     def _record(self, video: Path, fp: str, verdict: Verdict, meta: Any, mediainfo: Any) -> None:

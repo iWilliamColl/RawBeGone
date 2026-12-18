@@ -67,7 +67,7 @@ def test_registered_with_priority():
 
 def test_plugin_metadata():
     assert RawBeGone.plugin_name == "生肉退散"
-    assert RawBeGone.plugin_version == "0.1.0"
+    assert RawBeGone.plugin_version == "0.2.0"
     assert RawBeGone.plugin_config_prefix == "rawbegone_"
     assert RawBeGone.plugin_author == "iWilliamColl"
 
@@ -83,7 +83,8 @@ def test_state_and_defaults():
     form, defaults = plugin.get_form()
     assert defaults == {
         "enabled": False, "mode": "observe", "media_types": ["电视剧"], "categories": "",
-        "exempt_chinese_original": True, "review_action": "block", "timeout": 60, "notify": False,
+        "exempt_chinese_original": True, "review_action": "block", "timeout": 60, "hardsub": True,
+        "notify": False,
     }
     models = set()
 
@@ -268,6 +269,28 @@ def test_page_renders_records(calls, video):
     assert "plugin/RawBeGone/disallow" in text
 
 
+def _action_cells(page):
+    """返回检测记录表中每行「操作」列的内容。"""
+    table = next(item for item in page if item.get("component") == "VTable")
+    body = next(part for part in table["content"] if part.get("component") == "tbody")
+    return [row["content"][-1].get("content") for row in body["content"]]
+
+
+def test_page_hides_allow_button_for_passed_records(calls, video):
+    calls.verdicts["EP03.mkv"] = Verdict(PASS, ["内封字幕轨 #2 为简体中文"])
+    plugin = make_plugin()
+    plugin.on_transfer_intercept(make_event(video))
+    assert _action_cells(plugin.get_page()) == [[]]
+
+
+def test_page_shows_allow_button_for_blocked_records(calls, video):
+    calls.verdicts["EP03.mkv"] = Verdict(BLOCK, ["没有任何字幕，画面也未检测到硬字幕"])
+    plugin = make_plugin()
+    plugin.on_transfer_intercept(make_event(video))
+    cells = _action_cells(plugin.get_page())
+    assert len(cells) == 1 and cells[0][0]["text"] == "放行"
+
+
 def test_notification_aggregated_without_sending(calls, tmp_path, monkeypatch):
     scheduled = []
     monkeypatch.setattr(RawBeGone, "_schedule_flush", lambda self: scheduled.append(1))
@@ -327,3 +350,64 @@ def test_transient_review_never_blocks(calls, video):
     assert attachment_event.event_data.cancel is False
     record = plugin._store.records()[0]
     assert record["verdict"] == REVIEW and not record["would_block"] and not record["blocked"]
+
+
+def test_hardsub_option_passed_to_detector(monkeypatch, video):
+    seen = []
+
+    def fake_detect(path, timeout=60, **kwargs):
+        seen.append(kwargs.get("hardsub"))
+        return Verdict(PASS, ["测试"])
+
+    monkeypatch.setattr(plugin_module, "detect", fake_detect)
+    make_plugin().on_transfer_intercept(make_event(video))
+    other = video.with_name("EP04.mkv")
+    other.write_bytes(b"video")
+    make_plugin(hardsub=False).on_transfer_intercept(make_event(other))
+    assert seen == [True, False]
+
+
+def test_cache_from_old_detector_is_ignored(calls, video):
+    plugin = make_plugin()
+    plugin.on_transfer_intercept(make_event(video))
+    assert calls.seen == ["EP03.mkv"]
+    fp = next(iter(plugin._store._load_dict("cache")))
+    entry = plugin._store.get_cached(fp)
+    assert entry["detector"] == plugin_module.DETECTOR_VERSION
+    plugin.on_transfer_intercept(make_event(video))
+    assert calls.seen == ["EP03.mkv"]  # 同版本缓存命中
+    entry.pop("detector")
+    plugin._store.put_cached(fp, entry)  # 模拟 0.1.0 写入的缓存
+    plugin.on_transfer_intercept(make_event(video))
+    assert calls.seen == ["EP03.mkv", "EP03.mkv"]
+
+
+def test_hardsub_evidence_summary():
+    verdict = Verdict(PASS, ["x"], evidence=[{"source": "hardsub", "result": "found", "valid": 9, "hits": 6,
+                                               "method": "seek"}])
+    assert plugin_module._evidence_summary(verdict) == ["硬字幕：检测到（同位置 6/9 帧）"]
+
+
+def test_cache_is_invalidated_when_hardsub_toggled(calls, video):
+    """切换 hardsub 开关后，持久缓存不再命中，重新检测。"""
+    plugin = make_plugin()
+    plugin.on_transfer_intercept(make_event(video))
+    plugin.on_transfer_intercept(make_event(video))
+    assert calls.seen == ["EP03.mkv"]
+    plugin.init_plugin({"enabled": True, "hardsub": False})
+    plugin.on_transfer_intercept(make_event(video))
+    assert calls.seen == ["EP03.mkv", "EP03.mkv"]
+    plugin.init_plugin({"enabled": True, "hardsub": True})
+    plugin.on_transfer_intercept(make_event(video))
+    assert len(calls.seen) == 3
+
+
+def test_transient_cache_is_invalidated_when_hardsub_toggled(calls, video):
+    calls.verdicts["EP03.mkv"] = Verdict(REVIEW, ["硬字幕检测未完成"], transient=True)
+    plugin = make_plugin()
+    plugin.on_transfer_intercept(make_event(video))
+    plugin.on_transfer_intercept(make_event(video))
+    assert calls.seen == ["EP03.mkv"]
+    plugin.init_plugin({"enabled": True, "hardsub": False})
+    plugin.on_transfer_intercept(make_event(video))
+    assert calls.seen == ["EP03.mkv", "EP03.mkv"]

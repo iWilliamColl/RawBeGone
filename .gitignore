@@ -5,3 +5,9 @@ __pycache__/
 
 # Claude Code 工作树
 .claude/worktrees/
+
+# 私人环境记录，不入库
+docs/environment.md
+
+# 本地临时文件（样本截图等），不入库
+.scratch/

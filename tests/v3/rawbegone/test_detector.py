@@ -161,3 +161,115 @@ def test_transient_flag(tmp_path):
     assert not _run(tmp_path, [_stream(2)], {2: TRAD}).transient
     # 已确认简体时即使有其他问题也直接放行，且不标记为临时
     assert not _run(tmp_path, [_stream(2), _stream(3)], {2: SIMP}).transient
+
+
+# ---------------------------------------------------------------- 硬字幕
+
+
+def _run_hardsub(tmp_path, status, streams=None, texts=None, enabled=True, transient=False):
+    from app.plugins.rawbegone import hardsub as hs
+    from app.plugins.rawbegone.probe import VideoInfo
+
+    video = tmp_path / "EP01.mkv"
+    video.write_bytes(b"\0")
+    calls = []
+
+    def probe_func(path, timeout, ffprobe=""):
+        return ProbeResult(True, streams=streams or [], video=VideoInfo(0, 1920, 1080, 1440.0))
+
+    def extract_func(path, pairs, timeout, ffmpeg="", max_seconds=0):
+        return ExtractResult(texts={i: texts[i] for i, _ in pairs if i in (texts or {})})
+
+    def hardsub_func(path, index, width, height, duration, timeout, ffmpeg=""):
+        calls.append((index, width, height, duration))
+        return hs.HardsubResult(status, valid=16, hits=8 if status == hs.FOUND else 0, method="seek",
+                                error="测试错误" if status == hs.ERROR else "", transient=transient)
+
+    verdict = detector.detect(video, timeout=30, probe_func=probe_func, extract_func=extract_func,
+                              hardsub=enabled, hardsub_func=hardsub_func)
+    return verdict, calls
+
+
+def test_no_subtitle_with_hardsub_passes(tmp_path):
+    verdict, calls = _run_hardsub(tmp_path, "found")
+    assert verdict.verdict == detector.PASS and "硬字幕" in verdict.reasons[0]
+    assert calls == [(0, 1920, 1080, 1440.0)]
+    assert verdict.evidence[-1]["source"] == "hardsub"
+
+
+def test_no_subtitle_without_hardsub_blocks(tmp_path):
+    verdict, _ = _run_hardsub(tmp_path, "none")
+    assert verdict.verdict == detector.BLOCK and "未检测到硬字幕" in verdict.reasons[0]
+    assert not verdict.transient
+
+
+def test_no_subtitle_hardsub_unsure_reviews(tmp_path):
+    verdict, _ = _run_hardsub(tmp_path, "unsure")
+    assert verdict.verdict == detector.REVIEW and not verdict.transient
+
+
+def test_no_subtitle_hardsub_error_is_transient(tmp_path):
+    verdict, _ = _run_hardsub(tmp_path, "error", transient=True)
+    assert verdict.verdict == detector.REVIEW and verdict.transient and "测试错误" in verdict.reasons[0]
+
+
+def test_hardsub_disabled_keeps_review(tmp_path):
+    verdict, calls = _run_hardsub(tmp_path, "found", enabled=False)
+    assert verdict.verdict == detector.REVIEW and calls == []
+
+
+def test_english_track_with_hardsub_passes(tmp_path):
+    verdict, calls = _run_hardsub(tmp_path, "found", [_stream(2, language="eng")], {2: ENG})
+    assert verdict.verdict == detector.PASS and calls
+
+
+def test_english_track_without_hardsub_still_blocks(tmp_path):
+    verdict, _ = _run_hardsub(tmp_path, "none", [_stream(2, language="eng")], {2: ENG})
+    assert verdict.verdict == detector.BLOCK
+
+
+def test_traditional_track_skips_hardsub(tmp_path):
+    verdict, calls = _run_hardsub(tmp_path, "found", [_stream(2)], {2: TRAD})
+    assert verdict.verdict == detector.BLOCK and calls == []
+
+
+def test_simplified_track_skips_hardsub(tmp_path):
+    verdict, calls = _run_hardsub(tmp_path, "found", [_stream(2)], {2: SIMP})
+    assert verdict.verdict == detector.PASS and calls == []
+
+
+def test_image_subtitle_without_hardsub_reviews_with_note(tmp_path):
+    verdict, _ = _run_hardsub(tmp_path, "none", [_stream(2, codec="hdmv_pgs_subtitle", kind="image")])
+    assert verdict.verdict == detector.REVIEW
+    assert verdict.reasons[-1] == "画面未检测到硬字幕"
+
+
+def test_hardsub_error_is_always_transient(tmp_path):
+    """硬字幕检测出错时，即使检测模块未标记临时，也不能写入持久缓存或据此拦截。"""
+    verdict, _ = _run_hardsub(tmp_path, "error", transient=False)
+    assert verdict.verdict == detector.REVIEW and verdict.transient
+
+
+def test_english_track_hardsub_unsure_reviews(tmp_path):
+    verdict, _ = _run_hardsub(tmp_path, "unsure", [_stream(2, language="eng")], {2: ENG})
+    assert verdict.verdict == detector.REVIEW and not verdict.transient
+    assert verdict.reasons == ["仅检测到英文字幕", "画面疑似有硬字幕但不足以确认"]
+
+
+def test_english_track_hardsub_error_is_transient_review(tmp_path):
+    verdict, _ = _run_hardsub(tmp_path, "error", [_stream(2, language="eng")], {2: ENG})
+    assert verdict.verdict == detector.REVIEW and verdict.transient
+    assert verdict.reasons == ["仅检测到英文字幕", "硬字幕检测未完成：测试错误"]
+
+
+def test_image_subtitle_hardsub_error_is_transient(tmp_path):
+    verdict, _ = _run_hardsub(tmp_path, "error", [_stream(2, codec="hdmv_pgs_subtitle", kind="image")])
+    assert verdict.verdict == detector.REVIEW and verdict.transient
+    assert verdict.reasons[-1] == "硬字幕检测未完成：测试错误"
+
+
+def test_hardsub_takes_priority_over_image_subtitle(tmp_path):
+    """检测到字幕优先于语言判断：有无法分析的图形字幕时，检测到硬字幕仍放行。"""
+    verdict, _ = _run_hardsub(tmp_path, "found", [_stream(2, codec="hdmv_pgs_subtitle", kind="image")])
+    assert verdict.verdict == detector.PASS
+    assert verdict.reasons == ["画面检测到内嵌字幕（硬字幕，未识别语言）"]
